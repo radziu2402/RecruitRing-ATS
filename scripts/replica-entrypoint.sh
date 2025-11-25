@@ -1,32 +1,30 @@
 #!/bin/bash
 set -e
 
-export PGPASSWORD='replicator_pass'
+# Hasło do admina (używanego do replikacji)
+export PGPASSWORD='admin'
 
 echo ">>> REPLICA START..."
 
-# Sprawdzamy czy baza jest pusta (brak pliku PG_VERSION)
+# Sprawdzamy czy baza jest pusta
 if [ ! -s "$PGDATA/PG_VERSION" ]; then
-    echo ">>> REPLICA: Pusto. Klonuję z Mastera..."
+    echo ">>> REPLICA: Pusto. Klonuję z Mastera (pg-master)..."
 
-    # Czyścimy katalog, żeby pg_basebackup nie marudził
+    # Czyścimy katalog
     rm -rf "$PGDATA"/*
     chmod 700 "$PGDATA"
 
-    # Komenda klonowania:
-    # -h pg-master: adres mastera
-    # -U replicator: użytkownik stworzony w poprzednim skrypcie
-    # -R: tworzy plik standby.signal (tryb repliki)
-    # -X stream: pobiera logi WAL
-    pg_basebackup -h pg-master -U replicator -p 5432 -D "$PGDATA" -R -X stream -v -P
+    # Klonowanie (-R tworzy plik standby.signal, -X stream pobiera logi WAL)
+    # Używamy usera admin, bo tak ustawiłeś w docker-compose
+    pg_basebackup -h pg-master -U admin -p 5432 -D "$PGDATA" -R -X stream -v -P
 
     chmod 700 "$PGDATA"
-    echo ">>> REPLICA: Sklonowano."
+    echo ">>> REPLICA: Sklonowano pomyślnie."
 else
-    echo ">>> REPLICA: Dane są. Pomijam klonowanie."
+    echo ">>> REPLICA: Dane istnieją. Pomijam klonowanie."
 fi
 
 unset PGPASSWORD
 
-# Uruchamiamy oryginalny start Postgresa
+# Uruchomienie Postgresa
 exec docker-entrypoint.sh postgres

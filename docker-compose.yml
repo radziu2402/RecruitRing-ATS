@@ -1,9 +1,39 @@
 version: '3.8'
 
 services:
-  # --- MASTER (Główna baza) ---
+  # --- PGPOOL-II ---
+  pgpool:
+    build:
+      context: .
+      dockerfile: Dockerfile.pgpool
+    container_name: pgpool
+    restart: always
+    ports:
+      - "5432:5432"
+    environment:
+      - PGPOOL_BACKEND_NODES=0:pg-master:5432,1:pg-replica1:5432,2:pg-replica2:5432
+      - PGPOOL_SR_CHECK_USER=admin
+      - PGPOOL_SR_CHECK_PASSWORD=admin
+      - PGPOOL_ENABLE_LOAD_BALANCING=yes
+      - PGPOOL_POSTGRES_USERNAME=admin
+      - PGPOOL_POSTGRES_PASSWORD=admin
+      - PGPOOL_ADMIN_USERNAME=admin
+      - PGPOOL_ADMIN_PASSWORD=admin
+    healthcheck:
+      test: ["CMD", "/opt/bitnami/scripts/pgpool/healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      - master
+      - replica1
+      - replica2
+
+  # --- MASTER ---
   master:
-    image: postgres:15
+    build:
+      context: .
+      dockerfile: Dockerfile.master
     container_name: pg-master
     restart: unless-stopped
     environment:
@@ -15,7 +45,6 @@ services:
       - "5433:5432"
     volumes:
       - master_data:/var/lib/postgresql/data
-      - ./scripts/master-init.sh:/docker-entrypoint-initdb.d/00_init.sh
     command:
       - "postgres"
       - "-c"
@@ -34,76 +63,59 @@ services:
 
   # --- REPLICA 1 ---
   replica1:
-    image: postgres:15
+    build:
+      context: .
+      dockerfile: Dockerfile.replica
     container_name: pg-replica1
     restart: unless-stopped
     environment:
       PGUSER: admin
       PGPASSWORD: admin
+      PGDATA: /var/lib/postgresql/data
     ports:
       - "5434:5432"
     volumes:
       - replica1_data:/var/lib/postgresql/data
-      - ./scripts/replica-entrypoint.sh:/usr/local/bin/entrypoint.sh
-    entrypoint: ["bash", "/usr/local/bin/entrypoint.sh"]
     depends_on:
       master:
         condition: service_healthy
 
   # --- REPLICA 2 ---
   replica2:
-    image: postgres:15
+    build:
+      context: .
+      dockerfile: Dockerfile.replica
     container_name: pg-replica2
     restart: unless-stopped
     environment:
       PGUSER: admin
       PGPASSWORD: admin
+      PGDATA: /var/lib/postgresql/data
     ports:
       - "5435:5432"
     volumes:
       - replica2_data:/var/lib/postgresql/data
-      - ./scripts/replica-entrypoint.sh:/usr/local/bin/entrypoint.sh
-    entrypoint: ["bash", "/usr/local/bin/entrypoint.sh"]
     depends_on:
       master:
         condition: service_healthy
 
-  # --- HAPROXY (Load Balancer) ---
-  haproxy:
-    image: haproxy:latest
-    container_name: haproxy-db
-    restart: unless-stopped
-    ports:
-      - "5432:5432" # Zapis (kieruje na Master)
-      - "5436:5436" # Odczyt (kieruje na Repliki)
-      - "8404:8404" # Statystyki
-    volumes:
-      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
-    depends_on:
-      - master
-      - replica1
-      - replica2
-
-  # --- BACKEND (Spring Boot) ---
+  # --- BACKEND ---
   backend:
     build:
       context: .
       dockerfile: Dockerfile.backend
     container_name: recruitring-backend
     depends_on:
-      - haproxy
+      pgpool:
+        condition: service_healthy
     environment:
-      # Łączymy się przez HAProxy na port 5432 (ZAPIS/ODCZYT z Mastera)
-      # Jeśli chcesz oddzielić odczyt, musiałbyś skonfigurować drugi datasource w Springu na port 5436
-      SPRING_DATASOURCE_URL: jdbc:postgresql://haproxy:5432/recruitring-db
+      SPRING_DATASOURCE_URL: jdbc:postgresql://pgpool:5432/recruitring-db
       SPRING_PROFILES_ACTIVE: dev
-      # Dane logowania do bazy
       SPRING_DATASOURCE_USERNAME: admin
       SPRING_DATASOURCE_PASSWORD: admin
     ports:
       - "8443:8443"
 
-  # --- FRONTEND (Angular/React) ---
   frontend:
     build:
       context: .

@@ -1,0 +1,14 @@
+FROM public.ecr.aws/bitnami/pgpool:4
+
+# Przełącz na root aby móc zmieniać uprawnienia
+USER root
+
+COPY scripts/pgpool-failover.sh /opt/bitnami/scripts/pgpool/failover.sh
+COPY scripts/run-pgpool.sh /opt/bitnami/scripts/pgpool/run-custom.sh
+
+# Naprawiamy je
+RUN chmod +x /opt/bitnami/scripts/pgpool/failover.sh /opt/bitnami/scripts/pgpool/run-custom.sh && \
+    chown 1001:1001 /opt/bitnami/scripts/pgpool/failover.sh /opt/bitnami/scripts/pgpool/run-custom.sh
+
+USER 1001
+CMD [ "/opt/bitnami/scripts/pgpool/run-custom.sh" ]
