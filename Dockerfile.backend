@@ -8,7 +8,7 @@ WORKDIR /app/recruitring-core
 RUN mvn clean install -DskipTests
 
 # Etap uruchamiania aplikacji
-FROM openjdk:21-jdk-slim
+FROM eclipse-temurin:21-jdk-jammy
 WORKDIR /app
 COPY --from=build /app/recruitring-core/target/recruitring-core-1.0.0.jar app.jar
 EXPOSE 8443

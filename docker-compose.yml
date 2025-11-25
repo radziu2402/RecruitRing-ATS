@@ -1,31 +1,109 @@
 version: '3.8'
 
 services:
-  database:
+  # --- MASTER (Główna baza) ---
+  master:
     image: postgres:15
-    container_name: recruitring-db
+    container_name: pg-master
+    restart: unless-stopped
     environment:
       POSTGRES_DB: recruitring-db
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: admin
+      POSTGRES_HOST_AUTH_METHOD: md5
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
-      - db_data:/var/lib/postgresql/data
+      - master_data:/var/lib/postgresql/data
+      - ./scripts/master-init.sh:/docker-entrypoint-initdb.d/00_init.sh
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "hot_standby=on"
+      - "-c"
+      - "max_wal_senders=10"
+      - "-c"
+      - "max_replication_slots=10"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d recruitring-db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
+  # --- REPLICA 1 ---
+  replica1:
+    image: postgres:15
+    container_name: pg-replica1
+    restart: unless-stopped
+    environment:
+      PGUSER: admin
+      PGPASSWORD: admin
+    ports:
+      - "5434:5432"
+    volumes:
+      - replica1_data:/var/lib/postgresql/data
+      - ./scripts/replica-entrypoint.sh:/usr/local/bin/entrypoint.sh
+    entrypoint: ["bash", "/usr/local/bin/entrypoint.sh"]
+    depends_on:
+      master:
+        condition: service_healthy
+
+  # --- REPLICA 2 ---
+  replica2:
+    image: postgres:15
+    container_name: pg-replica2
+    restart: unless-stopped
+    environment:
+      PGUSER: admin
+      PGPASSWORD: admin
+    ports:
+      - "5435:5432"
+    volumes:
+      - replica2_data:/var/lib/postgresql/data
+      - ./scripts/replica-entrypoint.sh:/usr/local/bin/entrypoint.sh
+    entrypoint: ["bash", "/usr/local/bin/entrypoint.sh"]
+    depends_on:
+      master:
+        condition: service_healthy
+
+  # --- HAPROXY (Load Balancer) ---
+  haproxy:
+    image: haproxy:latest
+    container_name: haproxy-db
+    restart: unless-stopped
+    ports:
+      - "5432:5432" # Zapis (kieruje na Master)
+      - "5436:5436" # Odczyt (kieruje na Repliki)
+      - "8404:8404" # Statystyki
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - master
+      - replica1
+      - replica2
+
+  # --- BACKEND (Spring Boot) ---
   backend:
     build:
       context: .
       dockerfile: Dockerfile.backend
     container_name: recruitring-backend
     depends_on:
-      - database
+      - haproxy
     environment:
+      # Łączymy się przez HAProxy na port 5432 (ZAPIS/ODCZYT z Mastera)
+      # Jeśli chcesz oddzielić odczyt, musiałbyś skonfigurować drugi datasource w Springu na port 5436
+      SPRING_DATASOURCE_URL: jdbc:postgresql://haproxy:5432/recruitring-db
       SPRING_PROFILES_ACTIVE: dev
-      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/recruitring-db
+      # Dane logowania do bazy
+      SPRING_DATASOURCE_USERNAME: admin
+      SPRING_DATASOURCE_PASSWORD: admin
     ports:
       - "8443:8443"
 
+  # --- FRONTEND (Angular/React) ---
   frontend:
     build:
       context: .
@@ -33,6 +111,10 @@ services:
     container_name: recruitring-frontend
     ports:
       - "4200:4200"
+    depends_on:
+      - backend
 
 volumes:
-  db_data:
+  master_data:
+  replica1_data:
+  replica2_data:
