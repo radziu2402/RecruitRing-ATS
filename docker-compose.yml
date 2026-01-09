@@ -10,6 +10,8 @@ services:
     restart: always
     ports:
       - "5432:5432"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - PGPOOL_BACKEND_NODES=0:pg-master:5432,1:pg-replica1:5432,2:pg-replica2:5432
       - PGPOOL_SR_CHECK_USER=admin
