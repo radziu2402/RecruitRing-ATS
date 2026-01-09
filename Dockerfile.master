@@ -1,12 +1,9 @@
 # Dockerfile.master
 FROM postgres:15
 
-# Instalujemy dos2unix (na wypadek CRLF)
 RUN apt-get update && apt-get install -y dos2unix && rm -rf /var/lib/apt/lists/*
 
-# Kopiujemy Twój skrypt inicjalizacyjny (master-init.sh) do środka
 COPY scripts/master-init.sh /docker-entrypoint-initdb.d/00_init.sh
 
-# Naprawiamy format pliku (CRLF -> LF) i nadajemy mu prawa wykonania (+x)
 RUN dos2unix /docker-entrypoint-initdb.d/00_init.sh && \
     chmod +x /docker-entrypoint-initdb.d/00_init.sh

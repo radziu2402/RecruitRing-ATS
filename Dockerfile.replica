@@ -1,8 +1,6 @@
 FROM postgres:15
 
-# Kopiuj skrypt i nadaj uprawnienia
 COPY scripts/replica-entrypoint.sh /usr/local/bin/replica-entrypoint.sh
 RUN chmod +x /usr/local/bin/replica-entrypoint.sh
 
-# Ustaw jako entrypoint
 ENTRYPOINT ["/usr/local/bin/replica-entrypoint.sh"]

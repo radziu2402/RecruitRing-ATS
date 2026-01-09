@@ -3,11 +3,8 @@ set -e
 
 echo ">>> MASTER INIT: Konfiguracja dostępu do replikacji..."
 
-# Zezwalamy na połączenia replikacyjne z dowolnego hosta w sieci Dockera (0.0.0.0/0)
-# Używamy metody md5 (wymaga hasła)
 echo "host replication admin 0.0.0.0/0 md5" >> "$PGDATA/pg_hba.conf"
 
-# Opcjonalnie: Zezwalamy na zwykłe połączenia (np. dla Pgpoola)
 echo "host all all 0.0.0.0/0 md5" >> "$PGDATA/pg_hba.conf"
 
 
